@@ -92,3 +92,56 @@ An example Info.plist is:
 ```
 
 You can reset the camera permissions in MacOS for testing purposes by running ` tccutil reset Camera`.
+
+### Camera property control on macOS 14+
+
+On macOS 14 (Sonoma / Tahoe) and later the legacy IOKit USB path that
+was previously used to send UVC control requests — exposure, focus,
+white balance, etc. — interferes with AVFoundation's capture pipeline.
+The result is that AVCaptureSession stops delivering frames, and
+OpenPnP reports "failed to return an image" for every camera. To keep
+capture working, the library disables the legacy path by default on
+macOS 14+ and routes property reads/writes through **CoreMediaIO**
+instead, which is the framework AVFoundation itself is built on.
+
+Behaviour by macOS version:
+
+| macOS | Capture path | Property control path |
+| ------ | ------------ | --------------------- |
+| ≤ 13   | AVFoundation | UVC / IOKit USB (`UVCCtrl`) |
+| ≥ 14   | AVFoundation | CoreMediaIO (`CMIOController`) |
+
+CoreMediaIO coverage of UVC properties depends on the camera's CMIO
+bridge. On typical UVC webcams the following are available:
+
+- Exposure, Focus, Brightness, Contrast, Saturation, Hue, Gamma,
+  Sharpness, Backlight Compensation, Power-Line Frequency
+- Auto/manual toggles on Exposure, Focus, and White Balance
+
+Controls not exposed by CMIO (on cameras observed to date) and reported
+as unsupported via `getPropertyLimits`:
+
+- Gain
+- Zoom
+- White Balance Temperature (the CMIO `temp` control is often present
+  but reports an empty range)
+
+#### Quirks table for fake-control hardware
+
+Some UVC cameras advertise controls in their descriptor that the
+firmware doesn't actually support (for example, a fixed-focus camera
+that still exposes a UVC focus control). Attempting to write such a
+control through CoreMediaIO on macOS 14+ destabilises the capture
+session. `CMIOController` keeps a small per-USB-VID/PID quirks table
+in `mac/cmioctrl.mm` (`kCameraQuirks`) that suppresses writes for
+known-problematic controls so they gray out in the UI instead. Add
+entries there when new hardware exhibits the same pattern.
+
+#### Diagnostic escape hatch
+
+Setting the environment variable `OPENPNP_CAPTURE_ENABLE_UVC=1` on
+macOS 14+ re-enables the legacy UVC / IOKit path instead of CMIO.
+This is useful for diagnosing capture issues on cameras where the
+CMIO bridge is missing properties and you want to compare. Note that
+on most macOS 14+ systems this will break frame delivery — it's a
+diagnostic flag, not a fallback for daily use.
