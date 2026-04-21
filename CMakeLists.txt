@@ -127,13 +127,15 @@ ELSEIF(APPLE)
 
     target_sources(openpnp-capture PRIVATE mac/platformcontext.mm
                                            mac/platformstream.mm
-                                           mac/uvcctrl.mm)
+                                           mac/uvcctrl.mm
+                                           mac/cmioctrl.mm)
 
     # include OS X specific frameworks
     target_link_libraries(openpnp-capture
         "-framework AVFoundation"
         "-framework Foundation"
         "-framework CoreMedia"
+        "-framework CoreMediaIO"
         "-framework CoreVideo"
         "-framework Accelerate"
         "-framework IOKit"

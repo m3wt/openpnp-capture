@@ -41,6 +41,7 @@
 #import <CoreVideo/CoreVideo.h>
 
 #include "uvcctrl.h"
+#include "cmioctrl.h"
 
 class Context;         // pre-declaration
 class PlatformStream;  // pre-declaration
@@ -112,6 +113,7 @@ protected:
     std::vector<uint8_t> m_tmpBuffer;   ///< intermediate buffer for 32->24 bit conversion
 
     UVCCtrl             *m_uvc;         ///< UVC USB control object, can be NULL!
+    CMIOController      *m_cmio;        ///< CoreMediaIO-based controller, used on macOS 14+ in place of m_uvc. Can be NULL.
 
     /** generate FOURCC string from a uint32 */
     std::string genFOURCCstring(uint32_t v);

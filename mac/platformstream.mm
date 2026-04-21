@@ -111,6 +111,7 @@ PlatformStream::PlatformStream() :
     Stream()
 {
     m_uvc = nullptr;
+    m_cmio = nullptr;
     m_fourCC = 0;
     m_nativeSession = nullptr;
 }
@@ -121,6 +122,11 @@ PlatformStream::~PlatformStream()
     {
         delete m_uvc;
         m_uvc = nullptr;
+    }
+    if (m_cmio != nullptr)
+    {
+        delete m_cmio;
+        m_cmio = nullptr;
     }
     close();
 }
@@ -301,6 +307,14 @@ bool PlatformStream::open(Context *owner, deviceInfo *device, uint32_t width, ui
     else
     {
         m_uvc = nullptr;
+        // When UVCCtrl is skipped (default on macOS 14+), drive property
+        // reads/writes through CoreMediaIO — the same framework AVFoundation
+        // is built on, so it coexists with the capture session. Not every
+        // UVC property is exposed (white-balance, gain, zoom are usually
+        // missing); those get-calls return false and the UI shows them as
+        // unavailable.
+        m_cmio = new CMIOController(m_device);
+        LOG(LOG_DEBUG, "Created a CoreMediaIO control object.\n");
     }
 
     m_isOpen = true;
@@ -322,9 +336,17 @@ std::string PlatformStream::genFOURCCstring(uint32_t v)
 /** get the limits of a camera/stream property (exposure, zoom etc) */
 bool PlatformStream::getPropertyLimits(uint32_t propID, int32_t *min, int32_t *max, int32_t *dValue)
 {
-    if ((m_uvc != nullptr) && (min != nullptr) && (max != nullptr) && (dValue != nullptr))
+    if ((min == nullptr) || (max == nullptr) || (dValue == nullptr))
     {
-        LOG(LOG_INFO,"PlatformStream::getPropertyLimits\n");
+        return false;
+    }
+    LOG(LOG_INFO,"PlatformStream::getPropertyLimits\n");
+    if (m_cmio != nullptr)
+    {
+        return m_cmio->getPropertyLimits(propID, min, max, dValue);
+    }
+    if (m_uvc != nullptr)
+    {
         return m_uvc->getPropertyLimits(propID, min, max, dValue);
     }
     return false;
@@ -352,51 +374,59 @@ uint32_t PlatformStream::getFOURCC()
 /** set property (exposure, zoom etc) of camera/stream */
 bool PlatformStream::setProperty(uint32_t propID, int32_t value)
 {
-    if (m_uvc == nullptr)
+    if (m_cmio != nullptr)
     {
-        return false;
+        return m_cmio->setProperty(propID, value);
     }
-
-    return m_uvc->setProperty(propID, value);
+    if (m_uvc != nullptr)
+    {
+        return m_uvc->setProperty(propID, value);
+    }
+    return false;
 }
 
 /** set automatic state of property (exposure, zoom etc) of camera/stream */
 bool PlatformStream::setAutoProperty(uint32_t propID, bool enabled)
 {
-    if (m_uvc == nullptr) 
+    if (m_cmio != nullptr)
     {
-        return false;
+        return m_cmio->setAutoProperty(propID, enabled);
     }
-
-    return m_uvc->setAutoProperty(propID, enabled);
+    if (m_uvc != nullptr)
+    {
+        return m_uvc->setAutoProperty(propID, enabled);
+    }
+    return false;
 }
 
-// FIXME: properties are not properly supported on OSX and must be
-//        implemented using direct access of UVC cameras
 bool PlatformStream::getProperty(uint32_t propID, int32_t &value)
 {
-    if (m_uvc == nullptr)
+    int32_t v = 0;
+    bool ok = false;
+    if (m_cmio != nullptr)
     {
-        return false;
+        ok = m_cmio->getProperty(propID, &v);
     }
-
-    int32_t v;
-    bool ok = m_uvc->getProperty(propID, &v);
+    else if (m_uvc != nullptr)
+    {
+        ok = m_uvc->getProperty(propID, &v);
+    }
     value = v;
     return ok;
 }
 
-// FIXME: properties are not properly supported on OSX and must be
-//        implemented using direct access of UVC cameras
 bool PlatformStream::getAutoProperty(uint32_t propID, bool &enabled)
 {
-    if (m_uvc == nullptr) 
+    bool e = false;
+    bool ok = false;
+    if (m_cmio != nullptr)
     {
-        return false;
+        ok = m_cmio->getAutoProperty(propID, &e);
     }
-
-    bool e;
-    bool ok = m_uvc->getAutoProperty(propID, &e);
+    else if (m_uvc != nullptr)
+    {
+        ok = m_uvc->getAutoProperty(propID, &e);
+    }
     enabled = e;
     return ok;
 }
