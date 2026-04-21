@@ -32,6 +32,8 @@
 #include "platformstream.h"
 #include "platformcontext.h"
 #include <Accelerate/Accelerate.h>
+#include <cstdlib>
+#include <cstring>
 
 // **********************************************************************
 //   ObjC++ callback handler implementation
@@ -261,15 +263,44 @@ bool PlatformStream::open(Context *owner, deviceInfo *device, uint32_t width, ui
     // override our settings :-/
     [m_device unlockForConfiguration];
 
-    // try to create a UVC control object
-    m_uvc = UVCCtrl::create(dinfo->m_vid, dinfo->m_pid, dinfo->m_busLocation);
-    if (m_uvc != nullptr)
+    // On macOS 14+ (Tahoe and later), the IOKit USB control path used by
+    // UVCCtrl breaks AVFoundation frame delivery: sendControlRequest returns
+    // NotOpen/NotResponding/NotReady/NotAttached/NoDevice, and AVCaptureSession
+    // never produces frames. This happens whether UVCCtrl is created eagerly
+    // here or lazily on first property access, because callers apply stored
+    // property values immediately after open() — still inside the interference
+    // window.
+    //
+    // Default to skipping UVCCtrl on macOS 14+ (capture works, programmatic
+    // property control becomes unavailable). Set OPENPNP_CAPTURE_ENABLE_UVC=1
+    // to force-enable the legacy path for diagnostics or hardware where it
+    // still works.
+    bool enableUVC = true;
+    if (@available(macOS 14.0, *))
     {
-        LOG(LOG_DEBUG, "Created a UVC control object!\n");
+        const char *envVar = std::getenv("OPENPNP_CAPTURE_ENABLE_UVC");
+        enableUVC = (envVar != nullptr) && (std::strcmp(envVar, "1") == 0);
+        if (!enableUVC)
+        {
+            LOG(LOG_WARNING, "UVC control disabled on macOS 14+ (set OPENPNP_CAPTURE_ENABLE_UVC=1 to override)\n");
+        }
+    }
+
+    if (enableUVC)
+    {
+        m_uvc = UVCCtrl::create(dinfo->m_vid, dinfo->m_pid, dinfo->m_busLocation);
+        if (m_uvc != nullptr)
+        {
+            LOG(LOG_DEBUG, "Created a UVC control object!\n");
+        }
+        else
+        {
+            LOG(LOG_DEBUG, "Could not create a UVC control object! -- settings will not be available!\n");
+        }
     }
     else
     {
-        LOG(LOG_DEBUG, "Could not create a UVC control object! -- settings will not be available!\n");
+        m_uvc = nullptr;
     }
 
     m_isOpen = true;
