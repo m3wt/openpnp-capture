@@ -1,6 +1,13 @@
-on: 
+on:
   push:
   pull_request:
+
+# Needed so that the "Create Release" step can publish native artifacts
+# to GitHub Releases when a tag is pushed. Default token permissions on
+# forks are read-only, which is what caused this workflow's release
+# step to fail with HTTP 403.
+permissions:
+  contents: write
 
 jobs:
   macos_x86_64:
